@@ -185,11 +185,19 @@ async function initialiseSupabase() {
     renderMatches(); renderChatList(); populateInviteSelect();
   }
   const { data: sharedPosts } = await window.supabaseClient.from('posts')
-    .select('id,title,content,software,category,kind,created_at,profiles!posts_author_id_fkey(display_name)')
+    .select('id,title,content,software,category,kind,image_path,created_at,profiles!posts_author_id_fkey(display_name)')
     .order('created_at', { ascending: false });
   if (sharedPosts?.length) {
-    astuces = sharedPosts.filter(post => post.kind === 'tip').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
-    news = sharedPosts.filter(post => post.kind === 'news').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: 0 }));
+    const hydratedPosts = await Promise.all(sharedPosts.map(async post => {
+      let image_url = '';
+      if (post.image_path) {
+        const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(post.image_path, 3600);
+        image_url = data?.signedUrl || '';
+      }
+      return { ...post, image_url };
+    }));
+    astuces = hydratedPosts.filter(post => post.kind === 'tip').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
+    news = hydratedPosts.filter(post => post.kind === 'news').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: 0 }));
     const tipIds = astuces.map(post => post.id);
     if (tipIds.length) {
       const { data: remoteComments } = await window.supabaseClient.from('post_comments')
@@ -619,6 +627,7 @@ function renderNews() {
         <span class="badge bg-amber-100 text-amber-800">${n.category}</span>
       </div>
       <p class="text-slate-700 mb-3">${n.content}</p>
+      ${n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 max-h-96 w-full rounded-lg border object-cover">` : ''}
       <div class="flex justify-between items-center text-sm text-slate-500">
         <span>Par <strong>${n.author}</strong> • ${n.date}</span>
         <span><i class="fa-regular fa-comment"></i> ${n.comments} commentaires</span>
@@ -635,22 +644,36 @@ async function addNews() {
   const title = document.getElementById('news-title').value.trim();
   const content = document.getElementById('news-content').value.trim();
   const category = document.getElementById('news-category').value;
+  const image = document.getElementById('news-image')?.files[0];
   if (!title || !content) return alert('Titre et contenu requis');
+  if (image && (!['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 5 * 1024 * 1024)) return alert('Choisissez une image PNG, JPG ou WebP de 5 Mo maximum.');
   const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
+  let image_path = '';
+  let image_url = image ? URL.createObjectURL(image) : '';
   if (session) {
-    const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'news', title, content, category });
+    if (image) {
+      image_path = `${session.user.id}/posts/${crypto.randomUUID()}-${image.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const { error: uploadError } = await window.supabaseClient.storage.from('documents').upload(image_path, image, { contentType: image.type });
+      if (uploadError) return alert(uploadError.message);
+      const { data: signed } = await window.supabaseClient.storage.from('documents').createSignedUrl(image_path, 3600);
+      image_url = signed?.signedUrl || image_url;
+    }
+    const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'news', title, content, category, image_path: image_path || null });
     if (error) return alert(error.message);
   }
   news.unshift({
     title,
     content,
     category,
+    image_path,
+    image_url,
     author: 'Moi',
     date: 'À l\'instant',
     comments: 0
   });
   document.getElementById('news-title').value = '';
   document.getElementById('news-content').value = '';
+  if (document.getElementById('news-image')) document.getElementById('news-image').value = '';
   renderNews();
   addNotification('news', 'Vous avez publié une nouveauté', title, 'fa-newspaper');
   saveData();
@@ -1110,4 +1133,3 @@ window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
 window.toggleAuthMode = toggleAuthMode;
 window.submitAuth = submitAuth;
-

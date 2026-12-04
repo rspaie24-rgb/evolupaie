@@ -179,6 +179,11 @@
         <div class="space-y-3">
           <input type="text" id="news-title" placeholder="Titre (ex: Nouvelle RGDU 2026 ou évolution DSN)" class="w-full border rounded-lg px-3 py-2">
           <textarea id="news-content" rows="3" placeholder="Votre analyse, impact, documents à partager..." class="w-full border rounded-lg px-3 py-2"></textarea>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="news-image">Image de la publication (optionnel)</label>
+            <input type="file" id="news-image" accept="image/png,image/jpeg,image/webp" class="w-full border rounded-lg px-3 py-2 text-sm">
+            <p class="mt-1 text-xs text-slate-500">PNG, JPG ou WebP — 5 Mo maximum.</p>
+          </div>
           <div class="flex gap-3">
             <select id="news-category" class="border rounded-lg px-3 py-2">
               <option>Légal / Conventionnel</option>
@@ -451,4 +456,3 @@
   <script src="app.js"></script>
 </body>
 </html>
-

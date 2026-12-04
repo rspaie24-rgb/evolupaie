@@ -28,7 +28,7 @@ let myProfile = {
   timeLearn: '2h/semaine'
 };
 
-const otherUsers = [
+let otherUsers = [
   {
     id: 2,
     name: 'Sophie Martin',
@@ -125,6 +125,7 @@ let notifications = [
 
 // Init
 document.addEventListener('DOMContentLoaded', () => {
+  initialiseSupabase();
   loadData();
   if (localStorage.getItem('evolupaie-dark') === 'true') {
     document.documentElement.classList.add('dark');
@@ -144,6 +145,145 @@ document.addEventListener('DOMContentLoaded', () => {
   updateNotifCount();
   showSection('home');
 });
+
+async function initialiseSupabase() {
+  if (!window.supabaseClient) return;
+  const { data: { session } } = await window.supabaseClient.auth.getSession();
+  if (!session) return;
+  const { data: profile } = await window.supabaseClient
+    .from('profiles').select('display_name,time_train,time_learn').eq('id', session.user.id).maybeSingle();
+  if (profile) {
+    document.getElementById('user-name').textContent = profile.display_name;
+    const button = document.getElementById('auth-button');
+    button.textContent = 'Déconnexion';
+    button.onclick = signOutCurrentUser;
+    myProfile.timeTrain = profile.time_train || myProfile.timeTrain;
+    myProfile.timeLearn = profile.time_learn || myProfile.timeLearn;
+  }
+  const { data: skills } = await window.supabaseClient.from('skills').select('name,kind').eq('profile_id', session.user.id);
+  if (skills) {
+    myProfile.mastered = skills.filter(skill => skill.kind === 'mastered').map(skill => skill.name);
+    myProfile.wantToLearn = skills.filter(skill => skill.kind === 'learning').map(skill => skill.name);
+    renderMySkills(); renderQuestionnaireLists(); renderMatches();
+  }
+  const { data: members } = await window.supabaseClient.from('profiles')
+    .select('id,display_name,headline,time_train,time_learn').neq('id', session.user.id);
+  if (members) {
+    otherUsers = members.map(member => ({
+      id: member.id, name: member.display_name, title: member.headline || 'Gestionnaire de paie',
+      avatar: 'assets/avatar2.jpg', mastered: [], wantToLearn: [],
+      timeTrain: member.time_train || 'Non renseigné', timeLearn: member.time_learn || 'Non renseigné'
+    }));
+    const memberIds = otherUsers.map(member => member.id);
+    if (memberIds.length) {
+      const { data: memberSkills } = await window.supabaseClient.from('skills').select('profile_id,name,kind').in('profile_id', memberIds);
+      (memberSkills || []).forEach(skill => {
+        const member = otherUsers.find(item => item.id === skill.profile_id);
+        if (member) (skill.kind === 'mastered' ? member.mastered : member.wantToLearn).push(skill.name);
+      });
+    }
+    renderMatches(); renderChatList(); populateInviteSelect();
+  }
+  const { data: sharedPosts } = await window.supabaseClient.from('posts')
+    .select('id,title,content,software,category,kind,created_at,profiles!posts_author_id_fkey(display_name)')
+    .order('created_at', { ascending: false });
+  if (sharedPosts?.length) {
+    astuces = sharedPosts.filter(post => post.kind === 'tip').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
+    news = sharedPosts.filter(post => post.kind === 'news').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: 0 }));
+    const tipIds = astuces.map(post => post.id);
+    if (tipIds.length) {
+      const { data: remoteComments } = await window.supabaseClient.from('post_comments')
+        .select('post_id,content,created_at,profiles!post_comments_author_id_fkey(display_name)').in('post_id', tipIds).order('created_at');
+      (remoteComments || []).forEach(comment => {
+        const post = astuces.find(item => item.id === comment.post_id);
+        if (post) post.comments.push({ author: comment.profiles?.display_name || 'Membre', text: comment.content, date: new Date(comment.created_at).toLocaleDateString('fr-FR') });
+      });
+    }
+    renderAstuces(); renderNews();
+  }
+  const { data: sharedDocuments } = await window.supabaseClient.from('documents')
+    .select('title,type,software,storage_path,profiles!documents_owner_id_fkey(display_name)').order('created_at', { ascending: false });
+  if (sharedDocuments?.length) {
+    documents = sharedDocuments.map(documentItem => ({ ...documentItem, author: documentItem.profiles?.display_name || 'Membre' }));
+    renderDocuments();
+  }
+  const { data: remoteSessions } = await window.supabaseClient.from('sessions')
+    .select('title,description,starts_at,status').eq('organizer_id', session.user.id).order('starts_at');
+  if (remoteSessions) {
+    sessions = remoteSessions.map(item => {
+      const date = new Date(item.starts_at);
+      return { title: item.title, date: date.toISOString().slice(0, 10), time: date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), invitee: 'Vous', desc: item.description, status: item.status };
+    });
+    renderSessions();
+  }
+  const { data: remoteInvitations } = await window.supabaseClient.from('session_participants')
+    .select('session_id,status,sessions(title,starts_at,description)').eq('profile_id', session.user.id);
+  if (remoteInvitations) {
+    invitations = remoteInvitations.map(item => ({
+      remoteId: item.session_id, from: 'Un membre', title: item.sessions?.title || 'Formation',
+      date: item.sessions?.starts_at ? new Date(item.sessions.starts_at).toLocaleString('fr-FR') : '',
+      status: item.status === 'pending' ? 'en attente' : item.status === 'accepted' ? 'acceptée' : 'refusée', read: false, type: 'invitation'
+    }));
+    renderInvitations();
+  }
+  const { data: remoteNotifications } = await window.supabaseClient.from('notifications')
+    .select('id,type,title,body,read_at,created_at').eq('profile_id', session.user.id).order('created_at', { ascending: false });
+  if (remoteNotifications) {
+    notifications = remoteNotifications.map(item => ({
+      id: item.id, type: item.type, title: item.title, text: item.body || '', read: !!item.read_at,
+      icon: 'fa-bell', time: new Date(item.created_at).toLocaleDateString('fr-FR')
+    }));
+    renderNotifications(); updateNotifCount();
+  }
+  subscribeRealtime(session.user.id);
+}
+
+let realtimeChannel;
+function subscribeRealtime(userId) {
+  if (!window.supabaseClient || realtimeChannel) return;
+  realtimeChannel = window.supabaseClient.channel('evolupaie-live')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, () => {
+      // Reprend les publications et leurs commentaires avec les mêmes règles RLS.
+      initialiseSupabase();
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'post_comments' }, () => {
+      // Recharge le fil et les auteurs associés, sans dupliquer de logique de rendu.
+      initialiseSupabase();
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => {
+      const message = payload.new;
+      if (currentChatId && (message.sender_id === currentChatId || message.recipient_id === currentChatId)) loadRemoteMessages(currentChatId);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `profile_id=eq.${userId}` }, async () => {
+      const { data } = await window.supabaseClient.from('notifications').select('id,type,title,body,read_at,created_at').eq('profile_id', userId).order('created_at', { ascending: false });
+      if (data) {
+        notifications = data.map(item => ({ id: item.id, type: item.type, title: item.title, text: item.body || '', read: !!item.read_at, icon: 'fa-bell', time: new Date(item.created_at).toLocaleDateString('fr-FR') }));
+        renderNotifications(); updateNotifCount();
+      }
+    }).subscribe();
+}
+
+let authIsSignup = false;
+function openAuthModal() { document.getElementById('auth-modal').classList.remove('hidden'); }
+function closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); }
+function toggleAuthMode() {
+  authIsSignup = !authIsSignup;
+  document.getElementById('auth-title').textContent = authIsSignup ? 'Créer un compte' : 'Connexion';
+  document.getElementById('auth-name-label').classList.toggle('hidden', !authIsSignup);
+  document.getElementById('auth-submit').textContent = authIsSignup ? 'Créer mon compte' : 'Se connecter';
+  document.getElementById('auth-switch').textContent = authIsSignup ? 'J’ai déjà un compte' : 'Créer un compte';
+}
+async function submitAuth(event) {
+  event.preventDefault();
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const name = document.getElementById('auth-name').value.trim();
+  const result = authIsSignup ? await signUpEvoluPaie(email, password, name || email.split('@')[0]) : await signInEvoluPaie(email, password);
+  if (result.error) return alert(result.error.message);
+  if (authIsSignup && !result.data.session) return alert('Vérifiez votre e-mail pour confirmer votre compte.');
+  closeAuthModal(); location.reload();
+}
+async function signOutCurrentUser() { await signOutEvoluPaie(); location.reload(); }
 
 function updateNotifCount() {
   const unread = notifications.filter(n => !n.read).length;
@@ -178,20 +318,22 @@ function renderNotifications() {
   `).join('');
 }
 
-function markRead(id) {
+async function markRead(id) {
   const n = notifications.find(x => x.id === id);
   if (n) n.read = true;
+  if (typeof id === 'string' && window.supabaseClient) await window.supabaseClient.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id);
   saveData();
   renderNotifications();
 }
 
-function markAllRead() {
+async function markAllRead() {
   notifications.forEach(n => n.read = true);
+  if (window.supabaseClient) { const { data: { session } } = await window.supabaseClient.auth.getSession(); if (session) await window.supabaseClient.from('notifications').update({ read_at: new Date().toISOString() }).eq('profile_id', session.user.id).is('read_at', null); }
   saveData();
   renderNotifications();
 }
 
-function addNotification(type, title, text, icon = 'fa-bell') {
+async function addNotification(type, title, text, icon = 'fa-bell') {
   notifications.unshift({
     id: Date.now(),
     type,
@@ -202,6 +344,7 @@ function addNotification(type, title, text, icon = 'fa-bell') {
     icon
   });
   saveData();
+  if (window.supabaseClient) { const { data: { session } } = await window.supabaseClient.auth.getSession(); if (session) await window.supabaseClient.from('notifications').insert({ profile_id: session.user.id, type, title, body: text }); }
   renderNotifications();
 }
 
@@ -209,7 +352,7 @@ function updateStats() {
   const skillsEl = document.getElementById('stat-skills');
   const newsEl = document.getElementById('stat-news');
   const sessionsEl = document.getElementById('stat-sessions');
-  if (skillsEl) skillsEl.textContent = mySkills.length;
+  if (skillsEl) skillsEl.textContent = myProfile.mastered.length;
   if (newsEl) newsEl.textContent = news.length;
   if (sessionsEl) sessionsEl.textContent = sessions.length;
 }
@@ -236,25 +379,6 @@ function showSection(id) {
   if (id === 'invitations') renderInvitations();
 }
 
-// Override to keep calendar refresh
-const _showSection = showSection;
-showSection = function(id) {
-  _showSection(id);
-  if (id === 'calendrier') renderCalendar();
-};
-
-function levelClass(level) {
-  if (level === 'expert') return 'skill-expert';
-  if (level === 'inter') return 'skill-inter';
-  return 'skill-debut';
-}
-
-function levelLabel(level) {
-  if (level === 'expert') return 'Expert';
-  if (level === 'inter') return 'Intermédiaire';
-  return 'Débutant';
-}
-
 function addMastered() {
   const input = document.getElementById('mastered-input');
   const val = input.value.trim();
@@ -263,6 +387,32 @@ function addMastered() {
     input.value = '';
     renderQuestionnaireLists();
   }
+}
+
+// Compatibilité avec le bouton « Ajouter une compétence » de l'écran dédié.
+function addSkill() {
+  const input = document.getElementById('new-software');
+  const software = input?.value.trim();
+  if (!software) return alert('Indiquez le nom du logiciel.');
+  if (!myProfile.mastered.includes(software)) {
+    myProfile.mastered.push(software);
+    saveData();
+    renderQuestionnaireLists();
+    renderMatches();
+  }
+  input.value = '';
+}
+
+function renderMySkills() {
+  const container = document.getElementById('my-skills');
+  if (!container) return;
+  container.innerHTML = myProfile.mastered.length
+    ? myProfile.mastered.map(software => `
+        <div class="card flex items-center justify-between">
+          <span class="font-medium">${software}</span>
+          <span class="badge skill-expert">Maîtrisé</span>
+        </div>`).join('')
+    : '<p class="text-slate-500">Ajoutez vos premiers logiciels maîtrisés.</p>';
 }
 
 function addLearn() {
@@ -306,10 +456,27 @@ function renderQuestionnaireLists() {
   }
 }
 
-function saveQuestionnaire() {
+async function saveQuestionnaire() {
   myProfile.timeTrain = document.getElementById('time-train').value;
   myProfile.timeLearn = document.getElementById('time-learn').value;
   saveData();
+  if (window.supabaseClient) {
+    const { data: { session } } = await window.supabaseClient.auth.getSession();
+    if (session) {
+      const profileId = session.user.id;
+      const { error } = await window.supabaseClient.from('profiles').update({
+        time_train: myProfile.timeTrain, time_learn: myProfile.timeLearn
+      }).eq('id', profileId);
+      if (!error) {
+        await window.supabaseClient.from('skills').delete().eq('profile_id', profileId);
+        const skills = [
+          ...myProfile.mastered.map(name => ({ profile_id: profileId, name, kind: 'mastered' })),
+          ...myProfile.wantToLearn.map(name => ({ profile_id: profileId, name, kind: 'learning' }))
+        ];
+        if (skills.length) await window.supabaseClient.from('skills').insert(skills);
+      } else alert('Impossible de synchroniser votre espace : ' + error.message);
+    }
+  }
   renderMatches();
   showSection('match');
   alert('Espace enregistré ! Voici les GP avec qui vous pouvez échanger en donnant-donnant.');
@@ -353,38 +520,6 @@ function renderMatches() {
   }).join('');
 }
 
-function renderMatches() {
-  const mySoftwares = mySkills.map(s => s.software);
-  const container = document.getElementById('matches');
-  container.innerHTML = otherUsers.map(user => {
-    const complementary = user.skills.filter(s => !mySoftwares.includes(s.software));
-    const theyWant = mySkills.filter(s => !user.skills.map(us => us.software).includes(s.software));
-    return `
-      <div class="card">
-        <div class="flex items-center gap-4 mb-4">
-          <img src="${user.avatar}" class="w-16 h-16 rounded-full object-cover" alt="">
-          <div>
-            <h3 class="font-bold text-lg">${user.name}</h3>
-            <p class="text-sm text-slate-500">${user.title}</p>
-          </div>
-        </div>
-        <div class="mb-3">
-          <p class="text-sm font-medium text-slate-600">Ses expertises :</p>
-          <div class="flex flex-wrap gap-1 mt-1">
-            ${user.skills.map(s => `<span class="badge ${levelClass(s.level)}">${s.software} (${levelLabel(s.level)})</span>`).join('')}
-          </div>
-        </div>
-        ${complementary.length ? `<p class="text-sm text-teal-700 mb-2"><i class="fa-solid fa-arrow-right mr-1"></i> Peut vous former sur : ${complementary.map(s => s.software).join(', ')}</p>` : ''}
-        ${theyWant.length ? `<p class="text-sm text-blue-700 mb-3"><i class="fa-solid fa-arrow-left mr-1"></i> Vous pouvez le former sur : ${theyWant.map(s => s.software).join(', ')}</p>` : ''}
-        <div class="flex gap-2">
-          <button onclick="startChat(${user.id})" class="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm flex-1">Chat</button>
-          <button onclick="proposeSession(${user.id}, '${user.name}')" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm flex-1">Proposer une formation</button>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
 function renderAstuces() {
   const container = document.getElementById('astuces-list');
   if (!container) return;
@@ -410,12 +545,19 @@ function renderAstuces() {
   `).join('');
 }
 
-function addComment(id) {
+async function addComment(id) {
   const input = document.getElementById('comment-' + id);
   const text = input.value.trim();
   if (!text) return;
   const astuce = astuces.find(a => a.id === id);
   if (astuce) {
+    if (window.supabaseClient && typeof id === 'string') {
+      const { data: { session } } = await window.supabaseClient.auth.getSession();
+      if (session) {
+        const { error } = await window.supabaseClient.from('post_comments').insert({ post_id: id, author_id: session.user.id, content: text });
+        if (error) return alert(error.message);
+      }
+    }
     astuce.comments.push({ author: 'Moi', text, date: 'À l\'instant' });
     input.value = '';
     renderAstuces();
@@ -423,13 +565,17 @@ function addComment(id) {
   }
 }
 
-function addAstuce() {
+async function addAstuce() {
   const title = document.getElementById('astuce-title').value.trim();
   const content = document.getElementById('astuce-content').value.trim();
-  const softwareSelect = document.getElementById('astuce-software').value;
   const softwareCustom = document.getElementById('astuce-software-custom')?.value.trim();
-  const software = softwareCustom || softwareSelect || 'Général';
+  const software = softwareCustom || 'Général';
   if (!title || !content) return alert('Titre et contenu requis');
+  const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
+  if (session) {
+    const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'tip', title, content, software });
+    if (error) return alert(error.message);
+  }
   astuces.unshift({
     id: Date.now(),
     title,
@@ -446,8 +592,10 @@ function addAstuce() {
   addNotification('astuce', 'Nouvelle astuce publiée', title, 'fa-lightbulb');
   saveData();
 }
+function renderDocuments() {
   const container = document.getElementById('docs-list');
-  container.innerHTML = documents.map(d => `
+  if (!container) return;
+  container.innerHTML = documents.map((d, index) => `
     <div class="card flex justify-between items-center">
       <div class="flex items-center gap-3">
         <i class="fa-solid ${d.type === 'Vidéo' ? 'fa-video' : d.type === 'PDF' ? 'fa-file-pdf' : 'fa-file'} text-2xl text-teal-600"></i>
@@ -456,7 +604,7 @@ function addAstuce() {
           <p class="text-sm text-slate-500">${d.type} • ${d.software} • par ${d.author}</p>
         </div>
       </div>
-      <button class="text-teal-600 hover:text-teal-800"><i class="fa-solid fa-download"></i> Télécharger</button>
+      <button onclick="openDocument(${index})" class="text-teal-600 hover:text-teal-800"><i class="fa-solid fa-download"></i> Ouvrir</button>
     </div>
   `).join('');
 }
@@ -464,7 +612,7 @@ function addAstuce() {
 function renderNews() {
   const container = document.getElementById('news-list');
   if (!container) return;
-  container.innerHTML = news.map(n => `
+  container.innerHTML = news.map((n, index) => `
     <div class="card">
       <div class="flex justify-between items-start mb-2">
         <h3 class="font-bold text-lg">${n.title}</h3>
@@ -476,18 +624,23 @@ function renderNews() {
         <span><i class="fa-regular fa-comment"></i> ${n.comments} commentaires</span>
       </div>
       <div class="mt-3 flex gap-2">
-        <button class="text-teal-600 text-sm font-medium hover:underline">Commenter</button>
-        <button class="text-blue-600 text-sm font-medium hover:underline">Planifier un live sur ce sujet</button>
+        <button onclick="commentOnNews(${index})" class="text-teal-600 text-sm font-medium hover:underline">Commenter</button>
+        <button onclick="planNewsLive(${index})" class="text-blue-600 text-sm font-medium hover:underline">Planifier un live sur ce sujet</button>
       </div>
     </div>
   `).join('');
 }
 
-function addNews() {
+async function addNews() {
   const title = document.getElementById('news-title').value.trim();
   const content = document.getElementById('news-content').value.trim();
   const category = document.getElementById('news-category').value;
   if (!title || !content) return alert('Titre et contenu requis');
+  const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
+  if (session) {
+    const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'news', title, content, category });
+    if (error) return alert(error.message);
+  }
   news.unshift({
     title,
     content,
@@ -501,6 +654,35 @@ function addNews() {
   renderNews();
   addNotification('news', 'Vous avez publié une nouveauté', title, 'fa-newspaper');
   saveData();
+}
+
+function commentOnNews(index) {
+  const item = news[index];
+  if (!item) return;
+  const comment = prompt('Votre commentaire :');
+  if (!comment?.trim()) return;
+  item.comments = (item.comments || 0) + 1;
+  saveData();
+  renderNews();
+  alert('Commentaire ajouté.');
+}
+
+function planNewsLive(index) {
+  const item = news[index];
+  if (!item) return;
+  document.getElementById('session-title').value = `Live Nouveauté : ${item.title}`;
+  showSection('planifier');
+  document.getElementById('session-date').focus();
+}
+
+async function openDocument(index) {
+  const documentItem = documents[index];
+  if (!documentItem) return;
+  if (documentItem.storage_path && window.supabaseClient) {
+    const { data, error } = await window.supabaseClient.storage.from('documents').createSignedUrl(documentItem.storage_path, 60);
+    if (!error) return window.open(data.signedUrl, '_blank', 'noopener');
+  }
+  alert(`« ${documentItem.title} » est référencé dans ce prototype. Le téléchargement réel sera disponible après la migration vers Supabase Storage.`);
 }
 
 function createLiveFromAstuce() {
@@ -517,13 +699,25 @@ function createLiveFromNews() {
   alert('Pré-rempli pour créer un live sur cette nouveauté. Choisissez la date et invitez des GP.');
 }
 
-function addDocument() {
+async function addDocument() {
   const title = document.getElementById('doc-title').value;
   const type = document.getElementById('doc-type').value;
   const software = document.getElementById('doc-software').value || 'Général';
+  const file = document.getElementById('doc-file').files[0];
   if (title) {
-    documents.unshift({ title, type, software, author: 'Moi' });
+    const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
+    let storage_path;
+    if (session && !file) return alert('Sélectionnez un fichier à partager.');
+    if (session && file) {
+      storage_path = `${session.user.id}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const { error: uploadError } = await window.supabaseClient.storage.from('documents').upload(storage_path, file);
+      if (uploadError) return alert(uploadError.message);
+      const { error: documentError } = await window.supabaseClient.from('documents').insert({ owner_id: session.user.id, title, type, software, storage_path });
+      if (documentError) return alert(documentError.message);
+    }
+    documents.unshift({ title, type, software, author: 'Moi', storage_path });
     document.getElementById('doc-title').value = '';
+    document.getElementById('doc-file').value = '';
     renderDocuments();
     saveData();
     addNotification('document', 'Nouveau document partagé', title, 'fa-file');
@@ -548,8 +742,27 @@ function openChat(id) {
   const user = otherUsers.find(u => u.id === id);
   document.getElementById('chat-header').textContent = `Chat avec ${user.name}`;
   renderChatMessages();
+  loadRemoteMessages(id);
   renderChatList();
   showSection('chat');
+}
+
+async function loadRemoteMessages(recipientId) {
+  if (!window.supabaseClient) return;
+  const { data: { session } } = await window.supabaseClient.auth.getSession();
+  if (!session) return;
+  const myId = session.user.id;
+  const { data, error } = await window.supabaseClient.from('messages')
+    .select('sender_id,body,created_at')
+    .or(`and(sender_id.eq.${myId},recipient_id.eq.${recipientId}),and(sender_id.eq.${recipientId},recipient_id.eq.${myId})`)
+    .order('created_at');
+  if (!error) {
+    chats[recipientId] = data.map(message => ({
+      from: message.sender_id === myId ? 'me' : 'them', text: message.body,
+      time: new Date(message.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    }));
+    renderChatMessages();
+  }
 }
 
 function startChat(id) {
@@ -571,16 +784,25 @@ function renderChatMessages() {
   container.scrollTop = container.scrollHeight;
 }
 
-function sendMessage() {
+async function sendMessage() {
   const input = document.getElementById('chat-input');
   const text = input.value.trim();
   if (!text || !currentChatId) return;
+  if (window.supabaseClient) {
+    const { data: { session } } = await window.supabaseClient.auth.getSession();
+    if (session) {
+      const { error } = await window.supabaseClient.from('messages').insert({
+        sender_id: session.user.id, recipient_id: currentChatId, body: text
+      });
+      if (error) return alert(error.message);
+    }
+  }
   if (!chats[currentChatId]) chats[currentChatId] = [];
   chats[currentChatId].push({ from: 'me', text, time: new Date().toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}) });
   input.value = '';
   renderChatMessages();
-  // Simulation réponse
-  setTimeout(() => {
+  // Réponse simulée uniquement en mode démo.
+  if (!window.supabaseClient || !(await window.supabaseClient.auth.getSession()).data.session) setTimeout(() => {
     chats[currentChatId].push({ from: 'them', text: 'D\'accord, on en parle lors de la session !', time: new Date().toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}) });
     renderChatMessages();
   }, 1000);
@@ -591,7 +813,7 @@ function populateInviteSelect() {
   select.innerHTML = otherUsers.map(u => `<option value="${u.id}">${u.name}</option>`).join('');
 }
 
-function scheduleSession() {
+async function scheduleSession() {
   const title = document.getElementById('session-title').value;
   const date = document.getElementById('session-date').value;
   const time = document.getElementById('session-time').value;
@@ -599,6 +821,15 @@ function scheduleSession() {
   const desc = document.getElementById('session-desc').value;
   if (!title || !date) return alert('Veuillez remplir le titre et la date');
   const invitee = otherUsers.find(u => u.id == inviteId);
+  const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
+  if (session) {
+    const startsAt = new Date(`${date}T${time || '09:00'}`).toISOString();
+    const { data: remoteSession, error } = await window.supabaseClient.from('sessions').insert({
+      organizer_id: session.user.id, title, description: desc || null, starts_at: startsAt
+    }).select('id').single();
+    if (error) return alert(error.message);
+    if (invitee?.id && remoteSession) await window.supabaseClient.from('session_participants').insert({ session_id: remoteSession.id, profile_id: invitee.id });
+  }
   sessions.push({ title, date, time, invitee: invitee.name, desc, status: 'planifiée' });
   invitations.unshift({ from: 'Moi', title, date: `${date} ${time}`, status: 'envoyée à ' + invitee.name, read: false, type: 'invitation' });
   document.getElementById('session-title').value = '';
@@ -637,7 +868,7 @@ function renderSessions() {
 
 function renderInvitations() {
   const container = document.getElementById('invitations-list');
-  container.innerHTML = invitations.map(inv => `
+  container.innerHTML = invitations.map((inv, index) => `
     <div class="card flex justify-between items-center">
       <div>
         <p class="font-medium">${inv.title}</p>
@@ -645,12 +876,26 @@ function renderInvitations() {
         <span class="badge bg-yellow-100 text-yellow-800 mt-1">${inv.status}</span>
       </div>
       <div class="flex gap-2">
-        <button class="bg-green-600 text-white px-4 py-2 rounded-lg text-sm">Accepter</button>
-        <button class="bg-slate-400 text-white px-4 py-2 rounded-lg text-sm">Refuser</button>
+        <button onclick="respondToInvitation(${index}, true)" class="bg-green-600 text-white px-4 py-2 rounded-lg text-sm">Accepter</button>
+        <button onclick="respondToInvitation(${index}, false)" class="bg-slate-400 text-white px-4 py-2 rounded-lg text-sm">Refuser</button>
       </div>
     </div>
   `).join('');
-  document.getElementById('notif-count').textContent = invitations.length;
+}
+
+async function respondToInvitation(index, accepted) {
+  const invitation = invitations[index];
+  if (!invitation) return;
+  if (invitation.remoteId && window.supabaseClient) {
+    const { error } = await window.supabaseClient.from('session_participants')
+      .update({ status: accepted ? 'accepted' : 'declined' }).eq('session_id', invitation.remoteId);
+    if (error) return alert(error.message);
+  }
+  invitation.status = accepted ? 'acceptée' : 'refusée';
+  invitation.read = true;
+  addNotification('invitation', accepted ? 'Invitation acceptée' : 'Invitation refusée', invitation.title, 'fa-calendar-check');
+  saveData();
+  renderInvitations();
 }
 
 let currentCalendarDate = new Date();
@@ -710,12 +955,7 @@ function exportCalendarPDF() {
   win.print();
 }
 
-// Appeler le calendrier quand on affiche la section
-const originalShowSection = showSection;
-showSection = function(id) {
-  originalShowSection(id);
-  if (id === 'calendrier') renderCalendar();
-};
+function sendLiveMessage() {
   const input = document.getElementById('live-input');
   const text = input.value.trim();
   if (!text) return;
@@ -723,6 +963,19 @@ showSection = function(id) {
   container.innerHTML += `<div class="text-right"><span class="bg-teal-600 text-white px-2 py-1 rounded text-sm inline-block">${text}</span></div>`;
   input.value = '';
   container.scrollTop = container.scrollHeight;
+}
+
+function toggleLiveControl(button, label) {
+  const active = button.dataset.active === 'true';
+  button.dataset.active = String(!active);
+  button.classList.toggle('bg-teal-600', !active);
+  button.classList.toggle('bg-slate-600', active);
+  addNotification('live', `${label} ${active ? 'désactivé' : 'activé'}`, 'Session privée', 'fa-video');
+}
+
+function leaveLive() {
+  showSection('home');
+  alert('Vous avez quitté la session privée.');
 }
 
 // ========== CHATBOT IA ==========
@@ -819,7 +1072,6 @@ function shareRecordedVideo() {
 // Rendre les fonctions globales
 window.showSection = showSection;
 window.addSkill = addSkill;
-window.removeSkill = removeSkill;
 window.addDocument = addDocument;
 window.addNews = addNews;
 window.startChat = startChat;
@@ -848,3 +1100,14 @@ window.saveQuestionnaire = saveQuestionnaire;
 window.shareRecordedVideo = shareRecordedVideo;
 window.createLiveFromAstuce = createLiveFromAstuce;
 window.createLiveFromNews = createLiveFromNews;
+window.commentOnNews = commentOnNews;
+window.planNewsLive = planNewsLive;
+window.openDocument = openDocument;
+window.respondToInvitation = respondToInvitation;
+window.toggleLiveControl = toggleLiveControl;
+window.leaveLive = leaveLive;
+window.openAuthModal = openAuthModal;
+window.closeAuthModal = closeAuthModal;
+window.toggleAuthMode = toggleAuthMode;
+window.submitAuth = submitAuth;
+

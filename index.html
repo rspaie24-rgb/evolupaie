@@ -5,16 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EvoluPaie - Évoluer ses compétences en paie</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
     .section { display: none; }
     .section.active { display: block; }
-    .badge { @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium; }
-    .skill-expert { @apply bg-green-100 text-green-800; }
-    .skill-inter { @apply bg-blue-100 text-blue-800; }
-    .skill-debut { @apply bg-yellow-100 text-yellow-800; }
-    .nav-btn.active { @apply bg-teal-600 text-white; }
-    .card { @apply bg-white rounded-xl shadow-md p-6 hover:shadow-lg transition; }
+    .badge { display: inline-flex; align-items: center; padding: 0.125rem 0.625rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; }
+    .skill-expert { background: #dcfce7; color: #166534; }
+    .skill-inter { background: #dbeafe; color: #1e40af; }
+    .skill-debut { background: #fef3c7; color: #92400e; }
+    .nav-btn.active { background: #0d9488; color: white; }
+    .card { background: white; border-radius: 0.75rem; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); padding: 1.5rem; transition: box-shadow .2s ease; }
+    .card:hover { box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1); }
     .live-screen { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); }
     #chatbot-widget { z-index: 1000; }
     .chatbot-panel { transition: all 0.3s ease; }
@@ -30,7 +32,7 @@
   <header class="bg-gradient-to-r from-teal-700 to-blue-800 text-white shadow-lg sticky top-0 z-50">
     <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
       <div class="flex items-center gap-3">
-        <img src="logo.jpg" alt="Logo EvoluPaie" class="w-12 h-12 rounded-lg object-cover">
+        <img src="assets/logo.jpg" alt="Logo EvoluPaie" class="w-12 h-12 rounded-lg object-cover">
         <div>
           <h1 class="text-2xl font-bold">EvoluPaie</h1>
           <p class="text-xs opacity-90">Évoluer ses compétences • Formations croisées & nouveautés paie</p>
@@ -57,8 +59,9 @@
           </div>
         </div>
         <div class="flex items-center gap-2">
-          <img src="avatar1.jpg" class="w-9 h-9 rounded-full object-cover" alt="Moi">
-          <span class="font-medium">Moi (Expert OpenPaye & NIBELIS)</span>
+          <img src="assets/avatar1.jpg" class="w-9 h-9 rounded-full object-cover" alt="Moi">
+          <span id="user-name" class="font-medium">Mode démo</span>
+          <button id="auth-button" onclick="openAuthModal()" class="bg-white/15 hover:bg-white/25 px-3 py-1 rounded-lg text-sm">Connexion</button>
         </div>
       </div>
     </div>
@@ -77,6 +80,16 @@
       </div>
     </nav>
   </header>
+  <div id="auth-modal" class="hidden fixed inset-0 z-[60] bg-slate-950/60 p-4 flex items-center justify-center">
+    <form onsubmit="submitAuth(event)" class="w-full max-w-md rounded-xl bg-white p-6 text-slate-800 shadow-2xl">
+      <div class="flex justify-between items-center mb-4"><h2 id="auth-title" class="text-xl font-bold">Connexion</h2><button type="button" onclick="closeAuthModal()">×</button></div>
+      <label id="auth-name-label" class="hidden text-sm font-medium">Nom affiché<input id="auth-name" class="mt-1 mb-3 w-full rounded border p-2" maxlength="80"></label>
+      <label class="text-sm font-medium">E-mail<input id="auth-email" type="email" required class="mt-1 mb-3 w-full rounded border p-2"></label>
+      <label class="text-sm font-medium">Mot de passe<input id="auth-password" type="password" required minlength="6" class="mt-1 w-full rounded border p-2"></label>
+      <button id="auth-submit" class="mt-5 w-full rounded bg-teal-700 py-2 font-medium text-white">Se connecter</button>
+      <button type="button" onclick="toggleAuthMode()" id="auth-switch" class="mt-3 w-full text-sm text-teal-700">Créer un compte</button>
+    </form>
+  </div>
 
   <main class="max-w-7xl mx-auto px-4 py-8">
     <!-- HOME -->
@@ -287,6 +300,7 @@
             <option>PowerPoint</option>
           </select>
           <input type="text" id="doc-software" placeholder="Logiciel ou thème (ex: RGDU, OpenPaye)" class="border rounded-lg px-3 py-2">
+          <input type="file" id="doc-file" class="border rounded-lg px-3 py-2 text-sm">
           <button onclick="addDocument()" class="bg-teal-600 text-white px-5 py-2 rounded-lg">Partager</button>
         </div>
       </div>
@@ -362,11 +376,11 @@
             </div>
           </div>
           <div class="flex gap-3 mt-4">
-            <button class="bg-teal-600 text-white px-5 py-2 rounded-lg flex items-center gap-2"><i class="fa-solid fa-desktop"></i> Partager mon écran</button>
-            <button class="bg-slate-600 text-white px-5 py-2 rounded-lg flex items-center gap-2"><i class="fa-solid fa-video"></i> Caméra</button>
-            <button class="bg-slate-600 text-white px-5 py-2 rounded-lg flex items-center gap-2"><i class="fa-solid fa-microphone"></i> Micro</button>
+            <button onclick="toggleLiveControl(this, 'Partage d’écran')" class="bg-teal-600 text-white px-5 py-2 rounded-lg flex items-center gap-2"><i class="fa-solid fa-desktop"></i> Partager mon écran</button>
+            <button onclick="toggleLiveControl(this, 'Caméra')" class="bg-slate-600 text-white px-5 py-2 rounded-lg flex items-center gap-2"><i class="fa-solid fa-video"></i> Caméra</button>
+            <button onclick="toggleLiveControl(this, 'Micro')" class="bg-slate-600 text-white px-5 py-2 rounded-lg flex items-center gap-2"><i class="fa-solid fa-microphone"></i> Micro</button>
             <button onclick="shareRecordedVideo()" class="bg-purple-600 text-white px-5 py-2 rounded-lg">Partager la vidéo enregistrée</button>
-            <button class="bg-red-600 text-white px-5 py-2 rounded-lg">Quitter</button>
+            <button onclick="leaveLive()" class="bg-red-600 text-white px-5 py-2 rounded-lg">Quitter</button>
           </div>
         </div>
         <div class="card flex flex-col h-full">
@@ -433,6 +447,8 @@
     </div>
   </div>
 
+  <script src="supabase-config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
+

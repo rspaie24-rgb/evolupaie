@@ -66,6 +66,8 @@ let astuces = [
   { id: 2, title: 'Astuce rétroactivité NIBELIS', content: 'Activez le mode simulation avant d’appliquer une rétro sur plusieurs mois. Ça évite les mauvaises surprises sur les bulletins déjà envoyés.', software: 'NIBELIS', author: 'Sophie Martin', date: 'Il y a 3 jours', comments: [{ author: 'Moi', text: 'Très utile, merci !', date: 'Hier' }] },
   { id: 3, title: 'Paramétrage conventions Cegid', content: 'Créez des modèles de conventions réutilisables. Gain de temps énorme quand vous avez plusieurs établissements.', software: 'Cegid', author: 'Thomas Leroy', date: 'Il y a 5 jours', comments: [] }
 ];
+
+let documents = [
   { title: 'Guide paramétrage conventions OpenPaye', type: 'PDF', software: 'OpenPaye', author: 'Moi' },
   { title: 'Vidéo formation DSN NIBELIS', type: 'Vidéo', software: 'NIBELIS', author: 'Moi' },
   { title: 'Checklist rétroactivité Cegid', type: 'PDF', software: 'Cegid', author: 'Sophie Martin' }
@@ -845,4 +847,4 @@ window.removeLearn = removeLearn;
 window.saveQuestionnaire = saveQuestionnaire;
 window.shareRecordedVideo = shareRecordedVideo;
 window.createLiveFromAstuce = createLiveFromAstuce;
-window.createLiveFromNews = createLiveFromNews;PLACEHOLDER_REMOVED - full content pushed separately
+window.createLiveFromNews = createLiveFromNews;

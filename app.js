@@ -80,7 +80,7 @@ let news = [
     category: 'Légal / Conventionnel',
     author: 'Sophie Martin',
     date: 'Hier',
-    comments: 3
+    comments: []
   },
   {
     title: 'Mise à jour Cegid Payroll - module rétroactivité',
@@ -88,7 +88,7 @@ let news = [
     category: 'Logiciel (OpenPaye, NIBELIS...)',
     author: 'Thomas Leroy',
     date: 'Il y a 2 jours',
-    comments: 5
+    comments: []
   },
   {
     title: 'Bonne pratique : contrôle croisé bulletins multi-logiciels',
@@ -96,7 +96,7 @@ let news = [
     category: 'Bonne pratique',
     author: 'Moi',
     date: 'Il y a 3 jours',
-    comments: 2
+    comments: []
   }
 ];
 
@@ -205,13 +205,13 @@ async function initialiseSupabase() {
       return { ...post, image_url };
     }));
     astuces = hydratedPosts.filter(post => post.kind === 'tip').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
-    news = hydratedPosts.filter(post => post.kind === 'news').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: 0 }));
-    const tipIds = astuces.map(post => post.id);
-    if (tipIds.length) {
+    news = hydratedPosts.filter(post => post.kind === 'news').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
+    const postIds = [...astuces, ...news].map(post => post.id);
+    if (postIds.length) {
       const { data: remoteComments } = await window.supabaseClient.from('post_comments')
-        .select('post_id,content,created_at,profiles!post_comments_author_id_fkey(display_name)').in('post_id', tipIds).order('created_at');
+        .select('post_id,content,created_at,profiles!post_comments_author_id_fkey(display_name)').in('post_id', postIds).order('created_at');
       (remoteComments || []).forEach(comment => {
-        const post = astuces.find(item => item.id === comment.post_id);
+        const post = [...astuces, ...news].find(item => item.id === comment.post_id);
         if (post) post.comments.push({ author: comment.profiles?.display_name || 'Membre', text: comment.content, date: new Date(comment.created_at).toLocaleDateString('fr-FR') });
       });
     }
@@ -698,12 +698,18 @@ function renderNews() {
       ${n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 w-full rounded-lg border" style="max-height:70vh;object-fit:contain;background:#f8fafc">` : ''}
       <div class="flex justify-between items-center text-sm text-slate-500">
         <span>Par <strong>${n.author}</strong> • ${n.date}</span>
-        <span><i class="fa-regular fa-comment"></i> ${n.comments} commentaires</span>
+        <span><i class="fa-regular fa-comment"></i> ${n.comments.length} commentaire${n.comments.length > 1 ? 's' : ''}</span>
       </div>
-      <div class="mt-3 flex gap-2">
-        <button onclick="commentOnNews(${index})" class="text-teal-600 text-sm font-medium hover:underline">Commenter</button>
+      <div class="mt-3 space-y-3">
+        ${n.comments.length ? `<div class="space-y-2">${n.comments.map(c => `<div class="text-sm bg-slate-50 p-2 rounded"><strong>${escapeHtml(c.author)}</strong> : ${escapeHtml(c.text)} <span class="text-xs text-slate-400">(${escapeHtml(c.date)})</span></div>`).join('')}</div>` : ''}
+        <div class="flex gap-2">
+          <input type="text" id="news-comment-${index}" placeholder="Ajouter un commentaire..." class="border rounded-lg px-3 py-1 text-sm flex-1">
+          <button onclick="commentOnNews(${index})" class="bg-teal-600 text-white px-3 py-1 rounded-lg text-sm">Envoyer</button>
+        </div>
+        <div class="flex gap-2">
         <button onclick="planNewsLive(${index})" class="text-blue-600 text-sm font-medium hover:underline">Planifier un live sur ce sujet</button>
         ${n.author_id && n.author_id === currentUserId ? `<button onclick="editNews(${index})" class="text-slate-700 text-sm font-medium hover:underline">Modifier</button><button onclick="deleteNews(${index})" class="text-red-600 text-sm font-medium hover:underline">Supprimer</button>` : ''}
+        </div>
       </div>
     </div>
   `).join('');
@@ -740,7 +746,7 @@ async function addNews() {
     image_url,
     author: 'Moi',
     date: 'À l\'instant',
-    comments: 0
+    comments: []
   });
   document.getElementById('news-title').value = '';
   document.getElementById('news-content').value = '';
@@ -778,15 +784,19 @@ async function deleteNews(index) {
   renderNews();
 }
 
-function commentOnNews(index) {
+async function commentOnNews(index) {
   const item = news[index];
   if (!item) return;
-  const comment = prompt('Votre commentaire :');
-  if (!comment?.trim()) return;
-  item.comments = (item.comments || 0) + 1;
-  saveData();
+  const input = document.getElementById(`news-comment-${index}`);
+  const comment = input?.value.trim();
+  if (!comment) return;
+  if (!window.supabaseClient || typeof item.id !== 'string') return alert('Connectez-vous pour publier un commentaire.');
+  const { data: { session } } = await window.supabaseClient.auth.getSession();
+  if (!session) return alert('Connectez-vous pour publier un commentaire.');
+  const { error } = await window.supabaseClient.from('post_comments').insert({ post_id: item.id, author_id: session.user.id, content: comment });
+  if (error) return alert(error.message);
+  item.comments.push({ author: 'Moi', text: comment, date: 'À l\'instant' });
   renderNews();
-  alert('Commentaire ajouté.');
 }
 
 function planNewsLive(index) {
@@ -804,7 +814,7 @@ async function openDocument(index) {
     const { data, error } = await window.supabaseClient.storage.from('documents').createSignedUrl(documentItem.storage_path, 60);
     if (!error) return window.open(data.signedUrl, '_blank', 'noopener');
   }
-  alert(`« ${documentItem.title} » est référencé dans ce prototype. Le téléchargement réel sera disponible après la migration vers Supabase Storage.`);
+  alert(`Le fichier « ${documentItem.title} » n’est plus disponible. Demandez à son auteur de le republier.`);
 }
 
 function createLiveFromAstuce() {
@@ -1262,3 +1272,4 @@ window.submitAuth = submitAuth;
 window.requestPasswordReset = requestPasswordReset;
 window.changePassword = changePassword;
 window.updateAvatar = updateAvatar;
+

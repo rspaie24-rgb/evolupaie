@@ -152,7 +152,7 @@ async function initialiseSupabase() {
   if (!session) return;
   currentUserId = session.user.id;
   const { data: profile } = await window.supabaseClient
-    .from('profiles').select('display_name,time_train,time_learn').eq('id', session.user.id).maybeSingle();
+    .from('profiles').select('display_name,time_train,time_learn,avatar_path').eq('id', session.user.id).maybeSingle();
   if (profile) {
     document.getElementById('user-name').textContent = profile.display_name;
     const button = document.getElementById('auth-button');
@@ -160,6 +160,13 @@ async function initialiseSupabase() {
     button.onclick = signOutCurrentUser;
     myProfile.timeTrain = profile.time_train || myProfile.timeTrain;
     myProfile.timeLearn = profile.time_learn || myProfile.timeLearn;
+    if (profile.avatar_path) {
+      const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(profile.avatar_path, 3600);
+      if (data?.signedUrl) {
+        document.getElementById('user-avatar').src = data.signedUrl;
+        document.getElementById('account-avatar-preview').src = data.signedUrl;
+      }
+    }
   }
   const { data: skills } = await window.supabaseClient.from('skills').select('name,kind').eq('profile_id', session.user.id);
   if (skills) {
@@ -294,6 +301,37 @@ async function submitAuth(event) {
   closeAuthModal(); location.reload();
 }
 async function signOutCurrentUser() { await signOutEvoluPaie(); location.reload(); }
+async function requestPasswordReset() {
+  const email = document.getElementById('auth-email').value.trim();
+  if (!email) return alert('Saisissez votre e-mail dans le champ ci-dessus, puis cliquez de nouveau sur « Mot de passe oublié ? ».');
+  const { error } = await window.supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+  if (error) return alert(error.message);
+  alert('Un lien de réinitialisation vient d’être envoyé à votre adresse e-mail.');
+}
+async function changePassword() {
+  const password = document.getElementById('new-password').value;
+  if (password.length < 6) return alert('Le mot de passe doit comporter au moins 6 caractères.');
+  const { error } = await window.supabaseClient.auth.updateUser({ password });
+  if (error) return alert(error.message);
+  document.getElementById('new-password').value = '';
+  alert('Votre mot de passe a été modifié.');
+}
+async function updateAvatar() {
+  const file = document.getElementById('avatar-file').files[0];
+  if (!file) return alert('Sélectionnez une image.');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) return alert('Choisissez une image JPG, PNG ou WebP de 2 Mo maximum.');
+  const { data: { session } } = await window.supabaseClient.auth.getSession();
+  if (!session) return alert('Connectez-vous avant de modifier votre avatar.');
+  const path = `${session.user.id}/avatars/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  const { error: uploadError } = await window.supabaseClient.storage.from('documents').upload(path, file, { contentType: file.type });
+  if (uploadError) return alert(uploadError.message);
+  const { error: profileError } = await window.supabaseClient.from('profiles').update({ avatar_path: path }).eq('id', session.user.id);
+  if (profileError) return alert(profileError.message);
+  const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(path, 3600);
+  if (data?.signedUrl) { document.getElementById('user-avatar').src = data.signedUrl; document.getElementById('account-avatar-preview').src = data.signedUrl; }
+  document.getElementById('avatar-file').value = '';
+  alert('Votre avatar a été mis à jour.');
+}
 
 function updateNotifCount() {
   const unread = notifications.filter(n => !n.read).length;
@@ -1221,3 +1259,6 @@ window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
 window.toggleAuthMode = toggleAuthMode;
 window.submitAuth = submitAuth;
+window.requestPasswordReset = requestPasswordReset;
+window.changePassword = changePassword;
+window.updateAvatar = updateAvatar;

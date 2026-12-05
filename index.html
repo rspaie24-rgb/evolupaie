@@ -59,7 +59,7 @@
           </div>
         </div>
         <div class="flex items-center gap-2">
-          <img src="assets/avatar1.jpg" class="w-9 h-9 rounded-full object-cover" alt="Moi">
+          <img id="user-avatar" src="assets/avatar1.jpg" class="w-9 h-9 rounded-full object-cover" alt="Moi">
           <span id="user-name" class="font-medium">Mode démo</span>
           <button id="auth-button" onclick="openAuthModal()" class="bg-white/15 hover:bg-white/25 px-3 py-1 rounded-lg text-sm">Connexion</button>
         </div>
@@ -88,6 +88,7 @@
       <label class="text-sm font-medium">Mot de passe<input id="auth-password" type="password" required minlength="6" class="mt-1 w-full rounded border p-2"></label>
       <button id="auth-submit" class="mt-5 w-full rounded bg-teal-700 py-2 font-medium text-white">Se connecter</button>
       <button type="button" onclick="toggleAuthMode()" id="auth-switch" class="mt-3 w-full text-sm text-teal-700">Créer un compte</button>
+      <button type="button" onclick="requestPasswordReset()" class="mt-2 w-full text-sm text-slate-600 underline">Mot de passe oublié ?</button>
     </form>
   </div>
 
@@ -298,6 +299,19 @@
           <button onclick="saveQuestionnaire()" class="bg-teal-700 text-white px-6 py-3 rounded-lg w-full font-medium">Enregistrer mon espace et voir les matchs</button>
         </div>
       </div>
+      <div class="card max-w-2xl mt-6">
+        <h3 class="font-semibold text-lg">Mon compte</h3>
+        <div class="mt-4 flex flex-wrap items-center gap-4">
+          <img id="account-avatar-preview" src="assets/avatar1.jpg" class="h-16 w-16 rounded-full object-cover" alt="Mon avatar">
+          <div class="flex-1 min-w-[220px]"><label class="block text-sm font-medium mb-1">Changer mon avatar</label><input id="avatar-file" type="file" accept="image/png,image/jpeg,image/webp" class="w-full text-sm"></div>
+          <button onclick="updateAvatar()" class="rounded-lg bg-teal-700 px-4 py-2 text-white">Enregistrer l’avatar</button>
+        </div>
+        <div class="mt-6 border-t pt-5">
+          <label class="block text-sm font-medium mb-1">Nouveau mot de passe</label>
+          <input id="new-password" type="password" minlength="6" placeholder="6 caractères minimum" class="w-full rounded-lg border px-3 py-2">
+          <button onclick="changePassword()" class="mt-3 rounded-lg bg-slate-700 px-4 py-2 text-white">Modifier mon mot de passe</button>
+        </div>
+      </div>
     </section>
 
     <!-- MATCH -->
@@ -474,4 +488,3 @@
   <script src="app.js"></script>
 </body>
 </html>
-

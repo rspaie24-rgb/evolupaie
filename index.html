@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -117,6 +118,11 @@
           <div class="text-sm text-slate-500">Sessions planifiées</div>
         </div>
       </div>
+      <div class="grid md:grid-cols-3 gap-4 mb-10" id="personal-dashboard">
+        <div class="card"><h3 class="font-bold text-teal-800 mb-2">Mes prochaines sessions</h3><div id="dashboard-sessions" class="text-sm text-slate-500">Aucune session planifiée.</div></div>
+        <div class="card"><h3 class="font-bold text-teal-800 mb-2">Mes invitations</h3><div id="dashboard-invitations" class="text-sm text-slate-500">Aucune invitation en attente.</div></div>
+        <div class="card"><h3 class="font-bold text-teal-800 mb-2">Mes dernières publications</h3><div id="dashboard-posts" class="text-sm text-slate-500">Aucune publication.</div></div>
+      </div>
       <div class="grid md:grid-cols-3 gap-6 mb-10">
         <div class="card text-center">
           <i class="fa-solid fa-newspaper text-4xl text-amber-600 mb-3"></i>
@@ -155,6 +161,7 @@
     <section id="astuces" class="section">
       <h2 class="text-3xl font-bold mb-6 text-teal-800">Astuces & Conseils</h2>
       <p class="mb-6 text-slate-600">Partagez vos astuces, créez un live pour en discuter (RGDU, calculs de cotisations, etc.) et publiez des documents ou vidéos.</p>
+      <div class="card mb-6 grid md:grid-cols-2 gap-3"><input id="astuce-search" oninput="renderAstuces()" placeholder="Rechercher une astuce..." class="border rounded-lg px-3 py-2"><select id="astuce-software-filter" onchange="renderAstuces()" class="border rounded-lg px-3 py-2"><option value="">Tous les logiciels</option><option>OpenPaye</option><option>NIBELIS</option><option>Cegid</option><option>ADP</option><option>Silae</option><option>Général</option></select></div>
       <div class="card mb-6">
         <h3 class="font-semibold mb-3">Partager une astuce ou créer un live</h3>
         <div class="space-y-3">
@@ -192,6 +199,7 @@
     <section id="nouveautes" class="section">
       <h2 class="text-3xl font-bold mb-6 text-teal-800">Nouveautés de la Paie</h2>
       <p class="mb-6 text-slate-600">Partagez les nouveautés, créez un live pour en discuter et publiez des documents, Excel, vidéos ou publications.</p>
+      <div class="card mb-6 grid md:grid-cols-2 gap-3"><input id="news-search" oninput="renderNews()" placeholder="Rechercher une nouveauté..." class="border rounded-lg px-3 py-2"><select id="news-category-filter" onchange="renderNews()" class="border rounded-lg px-3 py-2"><option value="">Toutes les catégories</option><option>Légal / Conventionnel</option><option>Logiciel (OpenPaye, NIBELIS...)</option><option>Bonne pratique</option><option>Question / Débat</option></select></div>
       
       <div class="card mb-6">
         <h3 class="font-semibold mb-3">Partager une nouveauté ou créer un live</h3>

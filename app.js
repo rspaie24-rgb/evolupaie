@@ -224,11 +224,11 @@ async function initialiseSupabase() {
     renderDocuments();
   }
   const { data: remoteSessions } = await window.supabaseClient.from('sessions')
-    .select('title,description,starts_at,status').eq('organizer_id', session.user.id).order('starts_at');
+    .select('id,title,description,starts_at,status').eq('organizer_id', session.user.id).order('starts_at');
   if (remoteSessions) {
     sessions = remoteSessions.map(item => {
       const date = new Date(item.starts_at);
-      return { title: item.title, date: date.toISOString().slice(0, 10), time: date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), invitee: 'Vous', desc: item.description, status: item.status };
+      return { id: item.id, room: jitsiRoomForSession(item.id), title: item.title, date: date.toISOString().slice(0, 10), time: date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), invitee: 'Vous', desc: item.description, status: item.status };
     });
     renderSessions();
   }
@@ -978,15 +978,18 @@ async function scheduleSession() {
   if (!title || !date) return alert('Veuillez remplir le titre et la date');
   const invitee = otherUsers.find(u => u.id == inviteId);
   const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
+  let remoteSession = null;
   if (session) {
     const startsAt = new Date(`${date}T${time || '09:00'}`).toISOString();
-    const { data: remoteSession, error } = await window.supabaseClient.from('sessions').insert({
+    const { data, error } = await window.supabaseClient.from('sessions').insert({
       organizer_id: session.user.id, title, description: desc || null, starts_at: startsAt
     }).select('id').single();
     if (error) return alert(error.message);
+    remoteSession = data;
     if (invitee?.id && remoteSession) await window.supabaseClient.from('session_participants').insert({ session_id: remoteSession.id, profile_id: invitee.id });
   }
-  sessions.push({ title, date, time, invitee: invitee.name, desc, status: 'planifiée' });
+  const roomSeed = remoteSession?.id || crypto.randomUUID();
+  sessions.push({ id: remoteSession?.id || null, room: jitsiRoomForSession(roomSeed), title, date, time, invitee: invitee.name, desc, status: 'planifiée' });
   invitations.unshift({ from: 'Moi', title, date: `${date} ${time}`, status: 'envoyée à ' + invitee.name, read: false, type: 'invitation' });
   document.getElementById('session-title').value = '';
   document.getElementById('session-desc').value = '';
@@ -1017,7 +1020,7 @@ function renderSessions() {
         <p class="font-medium">${s.title}</p>
         <p class="text-sm text-slate-500">${s.date} à ${s.time || '--'} • avec ${s.invitee}</p>
       </div>
-      <button onclick="showSection('live')" class="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm">Rejoindre</button>
+      <button onclick="joinSession('${s.room || jitsiRoomForSession(s.id || s.title)}', '${escapeHtml(s.title).replace(/'/g, '&#039;')}')" class="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm">Rejoindre la visioconférence</button>
     </div>
   `).join('');
 }
@@ -1034,6 +1037,7 @@ function renderInvitations() {
       <div class="flex gap-2">
         <button onclick="respondToInvitation(${index}, true)" class="bg-green-600 text-white px-4 py-2 rounded-lg text-sm">Accepter</button>
         <button onclick="respondToInvitation(${index}, false)" class="bg-slate-400 text-white px-4 py-2 rounded-lg text-sm">Refuser</button>
+        ${inv.remoteId ? `<button onclick="joinSession('${jitsiRoomForSession(inv.remoteId)}', '${escapeHtml(inv.title).replace(/'/g, '&#039;')}')" class="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm">Rejoindre</button>` : ''}
       </div>
     </div>
   `).join('');
@@ -1111,6 +1115,29 @@ function exportCalendarPDF() {
   win.print();
 }
 
+let currentMeetingUrl = '';
+function jitsiRoomForSession(seed) {
+  return `EvoluPaie-${String(seed || crypto.randomUUID()).replace(/[^a-zA-Z0-9-]/g, '')}`;
+}
+function joinSession(room, title = 'Session EvoluPaie') {
+  const safeRoom = String(room || jitsiRoomForSession(title)).replace(/[^a-zA-Z0-9-]/g, '');
+  currentMeetingUrl = `https://meet.jit.si/${encodeURIComponent(safeRoom)}#config.prejoinPageEnabled=true`;
+  document.getElementById('live-jitsi').src = currentMeetingUrl;
+  document.getElementById('live-jitsi').classList.remove('hidden');
+  document.getElementById('live-placeholder').classList.add('hidden');
+  document.getElementById('open-jitsi').classList.remove('hidden');
+  document.getElementById('copy-meeting-link').classList.remove('hidden');
+  document.querySelector('#live h2').textContent = `Session privée - ${title}`;
+  showSection('live');
+}
+function openJitsiMeeting() {
+  if (currentMeetingUrl) window.open(currentMeetingUrl, '_blank', 'noopener,noreferrer');
+}
+async function copyMeetingLink() {
+  if (!currentMeetingUrl) return;
+  try { await navigator.clipboard.writeText(currentMeetingUrl); alert('Lien de visioconférence copié.'); }
+  catch { prompt('Copiez ce lien :', currentMeetingUrl); }
+}
 function sendLiveMessage() {
   const input = document.getElementById('live-input');
   const text = input.value.trim();
@@ -1130,6 +1157,13 @@ function toggleLiveControl(button, label) {
 }
 
 function leaveLive() {
+  const frame = document.getElementById('live-jitsi');
+  frame.src = '';
+  frame.classList.add('hidden');
+  document.getElementById('live-placeholder').classList.remove('hidden');
+  document.getElementById('open-jitsi').classList.add('hidden');
+  document.getElementById('copy-meeting-link').classList.add('hidden');
+  currentMeetingUrl = '';
   showSection('home');
   alert('Vous avez quitté la session privée.');
 }
@@ -1265,6 +1299,9 @@ window.openDocument = openDocument;
 window.respondToInvitation = respondToInvitation;
 window.toggleLiveControl = toggleLiveControl;
 window.leaveLive = leaveLive;
+window.joinSession = joinSession;
+window.openJitsiMeeting = openJitsiMeeting;
+window.copyMeetingLink = copyMeetingLink;
 window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
 window.toggleAuthMode = toggleAuthMode;

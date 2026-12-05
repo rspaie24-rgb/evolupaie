@@ -403,6 +403,20 @@ function updateStats() {
   if (skillsEl) skillsEl.textContent = myProfile.mastered.length;
   if (newsEl) newsEl.textContent = news.length;
   if (sessionsEl) sessionsEl.textContent = sessions.length;
+  renderPersonalDashboard();
+}
+
+function renderPersonalDashboard() {
+  const sessionBox = document.getElementById('dashboard-sessions');
+  const invitationBox = document.getElementById('dashboard-invitations');
+  const postBox = document.getElementById('dashboard-posts');
+  if (!sessionBox || !invitationBox || !postBox) return;
+  const upcoming = sessions.slice(0, 3);
+  const pending = invitations.filter(item => item.status === 'en attente').slice(0, 3);
+  const mine = news.filter(item => item.author_id === currentUserId || (!currentUserId && item.author === 'Moi')).slice(0, 3);
+  sessionBox.innerHTML = upcoming.length ? upcoming.map(item => `<p class="mb-1"><strong>${escapeHtml(item.title)}</strong><br><span class="text-slate-500">${escapeHtml(item.date)} ${escapeHtml(item.time || '')}</span></p>`).join('') : 'Aucune session planifiée.';
+  invitationBox.innerHTML = pending.length ? pending.map(item => `<p class="mb-1"><strong>${escapeHtml(item.title)}</strong><br><span class="text-slate-500">${escapeHtml(item.date)}</span></p>`).join('') : 'Aucune invitation en attente.';
+  postBox.innerHTML = mine.length ? mine.map(item => `<p class="mb-1">${escapeHtml(item.title)}</p>`).join('') : 'Aucune publication.';
 }
 
 function toggleDarkMode() {
@@ -571,7 +585,10 @@ function renderMatches() {
 function renderAstuces() {
   const container = document.getElementById('astuces-list');
   if (!container) return;
-  container.innerHTML = astuces.map(a => `
+  const search = document.getElementById('astuce-search')?.value.trim().toLowerCase() || '';
+  const software = document.getElementById('astuce-software-filter')?.value || '';
+  const filtered = astuces.filter(a => (!software || a.software === software) && (!search || `${a.title} ${a.content} ${a.software}`.toLowerCase().includes(search)));
+  container.innerHTML = filtered.map(a => `
     <div class="card">
       <div class="flex justify-between items-start mb-2">
         <h3 class="font-bold text-lg">${a.title}</h3>
@@ -688,7 +705,10 @@ function formatPostContent(content) {
 function renderNews() {
   const container = document.getElementById('news-list');
   if (!container) return;
-  container.innerHTML = news.map((n, index) => `
+  const search = document.getElementById('news-search')?.value.trim().toLowerCase() || '';
+  const category = document.getElementById('news-category-filter')?.value || '';
+  const filtered = news.map((n, index) => ({ n, index })).filter(({ n }) => (!category || n.category === category) && (!search || `${n.title} ${n.content} ${n.category}`.toLowerCase().includes(search)));
+  container.innerHTML = filtered.map(({ n, index }) => `
     <div class="card">
       <div class="flex justify-between items-start mb-2">
         <h3 class="font-bold text-lg">${n.title}</h3>

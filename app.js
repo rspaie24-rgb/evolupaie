@@ -808,6 +808,30 @@ async function addDocument() {
   }
 }
 
+async function addAstuceDocument() {
+  const title = document.getElementById('astuce-doc-title').value.trim();
+  const type = document.getElementById('astuce-doc-type').value;
+  const software = document.getElementById('astuce-doc-software').value.trim() || 'Général';
+  const file = document.getElementById('astuce-doc-file').files[0];
+  if (!title || !file) return alert('Indiquez un titre et sélectionnez un fichier.');
+  if (file.size > 25 * 1024 * 1024) return alert('Pour fiabiliser le partage, choisissez un fichier de 25 Mo maximum.');
+  if (!window.supabaseClient) return alert('Le service de partage est indisponible.');
+  const { data: { session } } = await window.supabaseClient.auth.getSession();
+  if (!session) return alert('Connectez-vous avant de publier un document ou une vidéo.');
+  const storage_path = `${session.user.id}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  const { error: uploadError } = await window.supabaseClient.storage.from('documents').upload(storage_path, file, { contentType: file.type || undefined });
+  if (uploadError) return alert(uploadError.message);
+  const { error: documentError } = await window.supabaseClient.from('documents').insert({ owner_id: session.user.id, title, type, software, storage_path });
+  if (documentError) return alert(documentError.message);
+  documents.unshift({ title, type, software, author: 'Moi', storage_path });
+  document.getElementById('astuce-doc-title').value = '';
+  document.getElementById('astuce-doc-software').value = '';
+  document.getElementById('astuce-doc-file').value = '';
+  renderDocuments();
+  addNotification('document', 'Nouveau fichier partagé', title, type === 'Vidéo' ? 'fa-video' : 'fa-file');
+  alert('Votre fichier est publié dans la bibliothèque.');
+}
+
 function renderChatList() {
   const container = document.getElementById('chat-list');
   container.innerHTML = otherUsers.map(u => `
@@ -1174,6 +1198,7 @@ window.toggleNotifications = toggleNotifications;
 window.markRead = markRead;
 window.markAllRead = markAllRead;
 window.addAstuce = addAstuce;
+window.addAstuceDocument = addAstuceDocument;
 window.addComment = addComment;
 window.changeMonth = changeMonth;
 window.exportCalendarPDF = exportCalendarPDF;

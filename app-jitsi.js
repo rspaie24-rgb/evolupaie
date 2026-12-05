@@ -732,6 +732,7 @@ function renderNews() {
         </div>
         <div class="flex gap-2">
         <button onclick="planNewsLive(${index})" class="text-blue-600 text-sm font-medium hover:underline">Planifier un live sur ce sujet</button>
+        ${n.author_id && n.author_id !== currentUserId ? `<button onclick="reportNews(${index})" class="text-amber-700 text-sm font-medium hover:underline">Signaler</button>` : ''}
         ${n.author_id && n.author_id === currentUserId ? `<button onclick="editNews(${index})" class="text-slate-700 text-sm font-medium hover:underline">Modifier</button><button onclick="deleteNews(${index})" class="text-red-600 text-sm font-medium hover:underline">Supprimer</button>` : ''}
         </div>
       </div>
@@ -821,6 +822,18 @@ async function commentOnNews(index) {
   if (error) return alert(error.message);
   item.comments.push({ author: 'Moi', text: comment, date: 'À l\'instant' });
   renderNews();
+}
+
+async function reportNews(index) {
+  const item = news[index];
+  if (!item?.author_id || !window.supabaseClient) return alert('Connectez-vous pour signaler une publication.');
+  const reason = prompt('Motif du signalement (contenu inapproprié, données personnelles, autre) :');
+  if (!reason?.trim()) return;
+  const { data: { session } } = await window.supabaseClient.auth.getSession();
+  if (!session) return alert('Connectez-vous pour signaler une publication.');
+  const { error } = await window.supabaseClient.from('content_reports').insert({ reporter_id: session.user.id, reported_user_id: item.author_id, content_type: 'post', content_id: item.id, reason: reason.trim() });
+  if (error) return alert(error.message);
+  alert('Merci, votre signalement a été transmis à la modération.');
 }
 
 function planNewsLive(index) {
@@ -1318,6 +1331,7 @@ window.shareRecordedVideo = shareRecordedVideo;
 window.createLiveFromAstuce = createLiveFromAstuce;
 window.createLiveFromNews = createLiveFromNews;
 window.commentOnNews = commentOnNews;
+window.reportNews = reportNews;
 window.planNewsLive = planNewsLive;
 window.openDocument = openDocument;
 window.respondToInvitation = respondToInvitation;

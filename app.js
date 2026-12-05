@@ -150,6 +150,7 @@ async function initialiseSupabase() {
   if (!window.supabaseClient) return;
   const { data: { session } } = await window.supabaseClient.auth.getSession();
   if (!session) return;
+  currentUserId = session.user.id;
   const { data: profile } = await window.supabaseClient
     .from('profiles').select('display_name,time_train,time_learn').eq('id', session.user.id).maybeSingle();
   if (profile) {
@@ -185,7 +186,7 @@ async function initialiseSupabase() {
     renderMatches(); renderChatList(); populateInviteSelect();
   }
   const { data: sharedPosts } = await window.supabaseClient.from('posts')
-    .select('id,title,content,software,category,kind,image_path,created_at,profiles!posts_author_id_fkey(display_name)')
+    .select('id,author_id,title,content,software,category,kind,image_path,created_at,profiles!posts_author_id_fkey(display_name)')
     .order('created_at', { ascending: false });
   if (sharedPosts?.length) {
     const hydratedPosts = await Promise.all(sharedPosts.map(async post => {
@@ -247,10 +248,11 @@ async function initialiseSupabase() {
 }
 
 let realtimeChannel;
+let currentUserId = null;
 function subscribeRealtime(userId) {
   if (!window.supabaseClient || realtimeChannel) return;
   realtimeChannel = window.supabaseClient.channel('evolupaie-live')
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, () => {
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => {
       // Reprend les publications et leurs commentaires avec les mêmes règles RLS.
       initialiseSupabase();
     })
@@ -627,7 +629,7 @@ function renderNews() {
         <span class="badge bg-amber-100 text-amber-800">${n.category}</span>
       </div>
       <p class="text-slate-700 mb-3">${n.content}</p>
-      ${n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 max-h-96 w-full rounded-lg border object-cover">` : ''}
+      ${n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 w-full rounded-lg border" style="max-height:70vh;object-fit:contain;background:#f8fafc">` : ''}
       <div class="flex justify-between items-center text-sm text-slate-500">
         <span>Par <strong>${n.author}</strong> • ${n.date}</span>
         <span><i class="fa-regular fa-comment"></i> ${n.comments} commentaires</span>
@@ -635,6 +637,7 @@ function renderNews() {
       <div class="mt-3 flex gap-2">
         <button onclick="commentOnNews(${index})" class="text-teal-600 text-sm font-medium hover:underline">Commenter</button>
         <button onclick="planNewsLive(${index})" class="text-blue-600 text-sm font-medium hover:underline">Planifier un live sur ce sujet</button>
+        ${n.author_id && n.author_id === currentUserId ? `<button onclick="editNews(${index})" class="text-slate-700 text-sm font-medium hover:underline">Modifier</button><button onclick="deleteNews(${index})" class="text-red-600 text-sm font-medium hover:underline">Supprimer</button>` : ''}
       </div>
     </div>
   `).join('');
@@ -662,6 +665,8 @@ async function addNews() {
     if (error) return alert(error.message);
   }
   news.unshift({
+    author_id: session?.user?.id || null,
+    id: Date.now(),
     title,
     content,
     category,
@@ -677,6 +682,34 @@ async function addNews() {
   renderNews();
   addNotification('news', 'Vous avez publié une nouveauté', title, 'fa-newspaper');
   saveData();
+}
+
+async function editNews(index) {
+  const item = news[index];
+  if (!item || item.author_id !== currentUserId) return alert('Vous pouvez uniquement modifier vos propres publications.');
+  const title = prompt('Titre de la publication :', item.title);
+  if (title === null || !title.trim()) return;
+  const content = prompt('Texte de la publication :', item.content);
+  if (content === null || !content.trim()) return;
+  const category = prompt('Catégorie :', item.category || 'Bonne pratique');
+  if (category === null || !category.trim()) return;
+  const { error } = await window.supabaseClient.from('posts')
+    .update({ title: title.trim(), content: content.trim(), category: category.trim(), updated_at: new Date().toISOString() })
+    .eq('id', item.id);
+  if (error) return alert(error.message);
+  Object.assign(item, { title: title.trim(), content: content.trim(), category: category.trim() });
+  renderNews();
+}
+
+async function deleteNews(index) {
+  const item = news[index];
+  if (!item || item.author_id !== currentUserId) return alert('Vous pouvez uniquement supprimer vos propres publications.');
+  if (!confirm(`Supprimer définitivement la publication « ${item.title} » ?`)) return;
+  const { error } = await window.supabaseClient.from('posts').delete().eq('id', item.id);
+  if (error) return alert(error.message);
+  if (item.image_path) await window.supabaseClient.storage.from('documents').remove([item.image_path]);
+  news.splice(index, 1);
+  renderNews();
 }
 
 function commentOnNews(index) {
@@ -1133,3 +1166,4 @@ window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
 window.toggleAuthMode = toggleAuthMode;
 window.submitAuth = submitAuth;
+

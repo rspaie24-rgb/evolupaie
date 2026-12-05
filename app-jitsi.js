@@ -595,10 +595,10 @@ function renderAstuces() {
   container.innerHTML = filtered.map(a => `
     <div class="card">
       <div class="flex justify-between items-start mb-2">
-        <h3 class="font-bold text-lg">${a.title}</h3>
+        <h3 class="font-bold text-lg">${escapeHtml(a.title)}</h3>
         <span class="badge bg-green-100 text-green-800">${a.software}</span>
       </div>
-      <p class="text-slate-700 mb-3">${a.content}</p>
+      <p class="text-slate-700 mb-3">${escapeHtml(a.content)}</p>
       <div class="text-sm text-slate-500 mb-3">Par <strong>${a.author}</strong> • ${a.date}</div>
       <div class="border-t pt-3">
         <p class="text-sm font-medium mb-2">Commentaires (${a.comments.length})</p>
@@ -669,8 +669,8 @@ function renderDocuments() {
       <div class="flex items-center gap-3">
         <i class="fa-solid ${d.type === 'Vidéo' ? 'fa-video' : d.type === 'PDF' ? 'fa-file-pdf' : 'fa-file'} text-2xl text-teal-600"></i>
         <div>
-          <p class="font-medium">${d.title}</p>
-          <p class="text-sm text-slate-500">${d.type} • ${d.software} • par ${d.author}</p>
+          <p class="font-medium">${escapeHtml(d.title)}</p>
+          <p class="text-sm text-slate-500">${escapeHtml(d.type)} • ${escapeHtml(d.software)} • par ${escapeHtml(d.author)}</p>
         </div>
       </div>
       <button onclick="openDocument(${index})" class="text-teal-600 hover:text-teal-800"><i class="fa-solid fa-download"></i> Ouvrir</button>
@@ -715,7 +715,7 @@ function renderNews() {
   container.innerHTML = filtered.map(({ n, index }) => `
     <div class="card">
       <div class="flex justify-between items-start mb-2">
-        <h3 class="font-bold text-lg">${n.title}</h3>
+        <h3 class="font-bold text-lg">${escapeHtml(n.title)}</h3>
         <span class="badge bg-amber-100 text-amber-800">${n.category}</span>
       </div>
       <div class="mb-4 leading-7">${formatPostContent(n.content)}</div>
@@ -910,7 +910,7 @@ function renderChatList() {
     <div onclick="openChat(${u.id})" class="p-3 rounded-lg hover:bg-slate-100 cursor-pointer flex items-center gap-3 ${currentChatId === u.id ? 'bg-teal-50' : ''}">
       <img src="${u.avatar}" class="w-10 h-10 rounded-full object-cover">
       <div>
-        <p class="font-medium">${u.name}</p>
+        <p class="font-medium">${escapeHtml(u.name)}</p>
         <p class="text-xs text-slate-500">Cliquez pour discuter</p>
       </div>
     </div>
@@ -956,8 +956,8 @@ function renderChatMessages() {
   container.innerHTML = msgs.map(m => `
     <div class="flex ${m.from === 'me' ? 'justify-end' : 'justify-start'}">
       <div class="max-w-xs px-3 py-2 rounded-lg ${m.from === 'me' ? 'bg-teal-600 text-white' : 'bg-slate-200'}">
-        ${m.text}
-        <div class="text-xs opacity-70 mt-1">${m.time}</div>
+        ${escapeHtml(m.text)}
+        <div class="text-xs opacity-70 mt-1">${escapeHtml(m.time)}</div>
       </div>
     </div>
   `).join('');
@@ -1167,7 +1167,7 @@ function sendLiveMessage() {
   const text = input.value.trim();
   if (!text) return;
   const container = document.getElementById('live-chat');
-  container.innerHTML += `<div class="text-right"><span class="bg-teal-600 text-white px-2 py-1 rounded text-sm inline-block">${text}</span></div>`;
+  container.innerHTML += `<div class="text-right"><span class="bg-teal-600 text-white px-2 py-1 rounded text-sm inline-block">${escapeHtml(text)}</span></div>`;
   input.value = '';
   container.scrollTop = container.scrollHeight;
 }

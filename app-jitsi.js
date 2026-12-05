@@ -580,6 +580,7 @@ function renderMatches() {
         <div class="flex gap-2">
           <button onclick="startChat(${user.id})" class="bg-teal-600 text-white px-4 py-2 rounded-lg text-sm flex-1">Chat</button>
           <button onclick="proposeSession(${user.id}, '${user.name}')" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm flex-1">Proposer une formation privée</button>
+          ${typeof user.id === 'string' ? `<button onclick="blockUser('${user.id}', '${escapeHtml(user.name).replace(/'/g, '&#039;')}')" class="text-slate-600 px-2 py-2 text-sm">Bloquer</button>` : ''}
         </div>
       </div>
     `;
@@ -962,6 +963,17 @@ function startChat(id) {
   openChat(id);
 }
 
+async function blockUser(userId, name) {
+  if (!confirm(`Bloquer ${name} ? Vous ne verrez plus ses contenus dans vos échanges.`)) return;
+  const { data: { session } } = await window.supabaseClient.auth.getSession();
+  if (!session) return alert('Connectez-vous pour bloquer un membre.');
+  const { error } = await window.supabaseClient.from('user_blocks').insert({ blocker_id: session.user.id, blocked_id: userId });
+  if (error) return alert(error.code === '23505' ? 'Ce membre est déjà bloqué.' : error.message);
+  otherUsers = otherUsers.filter(user => user.id !== userId);
+  renderMatches(); populateInviteSelect();
+  alert(`${name} est bloqué.`);
+}
+
 function renderChatMessages() {
   if (!currentChatId) return;
   const msgs = chats[currentChatId] || [];
@@ -1304,6 +1316,7 @@ window.addNews = addNews;
 window.editNews = editNews;
 window.deleteNews = deleteNews;
 window.startChat = startChat;
+window.blockUser = blockUser;
 window.openChat = openChat;
 window.sendMessage = sendMessage;
 window.scheduleSession = scheduleSession;

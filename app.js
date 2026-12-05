@@ -619,6 +619,34 @@ function renderDocuments() {
   `).join('');
 }
 
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[char]));
+}
+
+function formatPostContent(content) {
+  const links = [];
+  let text = String(content || '').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+    links.push({ label, url });
+    return `@@LINK${links.length - 1}@@`;
+  });
+  text = text
+    .replace(/\s*(📢|🔎|⚠️|▪️)/g, '\n$1')
+    .replace(/\s*(Sources officielles\s*:)/gi, '\n$1')
+    .replace(/\s*(Décret SMIC\s*:|Service Public[^:]*:|Décret RGDU 2026\s*:)/gi, '\n$1');
+  text = escapeHtml(text)
+    .replace(/(https?:\/\/[^\s<]+)/g, url => `<a href="${url}" target="_blank" rel="noopener noreferrer" class="break-all text-teal-700 underline hover:text-teal-900">${url}</a>`)
+    .replace(/@@LINK(\d+)@@/g, (_, index) => {
+      const link = links[Number(index)];
+      return `<a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer" class="break-all text-teal-700 underline hover:text-teal-900">${escapeHtml(link.label)}</a>`;
+    });
+  return text.split(/\n+/).filter(Boolean).map(line => {
+    const isEmphasis = /^(📢|🔎|⚠️)/.test(line);
+    const isBullet = /^▪️/.test(line);
+    const isSource = /^(Sources officielles|Décret SMIC|Service Public|Décret RGDU)/i.test(line);
+    return `<p class="${isEmphasis ? 'mt-4 font-medium text-slate-800' : isBullet ? 'ml-3 mt-2 text-slate-700' : isSource ? 'mt-3 text-sm text-slate-600' : 'mt-3 text-slate-700'}">${isSource ? `<strong>${line}</strong>` : line}</p>`;
+  }).join('');
+}
+
 function renderNews() {
   const container = document.getElementById('news-list');
   if (!container) return;
@@ -628,7 +656,7 @@ function renderNews() {
         <h3 class="font-bold text-lg">${n.title}</h3>
         <span class="badge bg-amber-100 text-amber-800">${n.category}</span>
       </div>
-      <p class="text-slate-700 mb-3">${n.content}</p>
+      <div class="mb-4 leading-7">${formatPostContent(n.content)}</div>
       ${n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 w-full rounded-lg border" style="max-height:70vh;object-fit:contain;background:#f8fafc">` : ''}
       <div class="flex justify-between items-center text-sm text-slate-500">
         <span>Par <strong>${n.author}</strong> • ${n.date}</span>
@@ -1168,4 +1196,3 @@ window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
 window.toggleAuthMode = toggleAuthMode;
 window.submitAuth = submitAuth;
-

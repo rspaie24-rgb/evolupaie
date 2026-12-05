@@ -22,6 +22,7 @@ function saveData() {
 }
 
 let myProfile = {
+  headline: '',
   mastered: ['OpenPaye', 'NIBELIS'],
   wantToLearn: ['Cegid', 'ADP'],
   timeTrain: '2h/semaine',
@@ -160,6 +161,8 @@ async function initialiseSupabase() {
     button.onclick = signOutCurrentUser;
     myProfile.timeTrain = profile.time_train || myProfile.timeTrain;
     myProfile.timeLearn = profile.time_learn || myProfile.timeLearn;
+    myProfile.headline = profile.headline || '';
+    const headlineInput = document.getElementById('profile-headline'); if (headlineInput) headlineInput.value = myProfile.headline;
     if (profile.avatar_path) {
       const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(profile.avatar_path, 3600);
       if (data?.signedUrl) {
@@ -519,6 +522,7 @@ function renderQuestionnaireLists() {
 }
 
 async function saveQuestionnaire() {
+  myProfile.headline = document.getElementById('profile-headline')?.value.trim() || '';
   myProfile.timeTrain = document.getElementById('time-train').value;
   myProfile.timeLearn = document.getElementById('time-learn').value;
   saveData();
@@ -527,7 +531,7 @@ async function saveQuestionnaire() {
     if (session) {
       const profileId = session.user.id;
       const { error } = await window.supabaseClient.from('profiles').update({
-        time_train: myProfile.timeTrain, time_learn: myProfile.timeLearn
+        time_train: myProfile.timeTrain, time_learn: myProfile.timeLearn, headline: myProfile.headline || null
       }).eq('id', profileId);
       if (!error) {
         await window.supabaseClient.from('skills').delete().eq('profile_id', profileId);

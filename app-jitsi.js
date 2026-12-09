@@ -745,13 +745,13 @@ async function addNews() {
   const media = [...(document.getElementById('news-media')?.files || [])];
   if (!title || !content) return alert('Titre et contenu requis');
   if (media.length > 10) return alert('Choisissez au maximum 10 médias.');
-  if (media.some(file => !['image/jpeg','image/png','image/webp','video/mp4','video/webm'].includes(file.type) || file.size > (file.type.startsWith('video/') ? 25 : 5) * 1024 * 1024)) return alert('Images : 5 Mo. Vidéos MP4/WebM : 25 Mo.');
   const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
   const media_paths = [];
-  if (media.some(file => !['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm', 'text/html'].includes(file.type) || file.size > (file.type.startsWith('video/') ? 25 : file.type === 'text/html' ? 3 : 5) * 1024 * 1024)) return alert('Formats acceptés : image (5 Mo), vidéo MP4/WebM (25 Mo) ou carrousel HTML (3 Mo).');
-  const media_urls = media.map(file => ({ url: URL.createObjectURL(file), video: file.type.startsWith('video/'), html: file.type === 'text/html' }));
+  const isHtmlCarousel = file => file.type === 'text/html' || /\.html?$/i.test(file.name);
+  if (media.some(file => (!['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'].includes(file.type) && !isHtmlCarousel(file)) || file.size > (file.type.startsWith('video/') ? 25 : isHtmlCarousel(file) ? 3 : 5) * 1024 * 1024)) return alert('Formats acceptés : image (5 Mo), vidéo MP4/WebM (25 Mo) ou carrousel HTML (3 Mo).');
+  const media_urls = media.map(file => ({ url: URL.createObjectURL(file), video: file.type.startsWith('video/'), html: isHtmlCarousel(file) }));
   if (session) {
-    for (const file of media) { const path = `${session.user.id}/posts/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`; const { error } = await window.supabaseClient.storage.from('documents').upload(path, file, { contentType: file.type }); if (error) return alert(error.message); media_paths.push(path); }
+    for (const file of media) { const path = `${session.user.id}/posts/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`; const { error } = await window.supabaseClient.storage.from('documents').upload(path, file, { contentType: isHtmlCarousel(file) ? 'text/html' : file.type }); if (error) return alert(error.message); media_paths.push(path); }
     const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'news', title, content, category, image_path: media_paths[0] || null, media_paths });
     if (error) return alert(error.message);
   }

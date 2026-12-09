@@ -196,16 +196,13 @@ async function initialiseSupabase() {
     renderMatches(); renderChatList(); populateInviteSelect();
   }
   const { data: sharedPosts } = await window.supabaseClient.from('posts')
-    .select('id,author_id,title,content,software,category,kind,image_path,created_at,profiles!posts_author_id_fkey(display_name)')
+    .select('id,author_id,title,content,software,category,kind,image_path,media_paths,created_at,profiles!posts_author_id_fkey(display_name)')
     .order('created_at', { ascending: false });
   if (sharedPosts?.length) {
     const hydratedPosts = await Promise.all(sharedPosts.map(async post => {
-      let image_url = '';
-      if (post.image_path) {
-        const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(post.image_path, 3600);
-        image_url = data?.signedUrl || '';
-      }
-      return { ...post, image_url };
+      const paths = post.media_paths?.length ? post.media_paths : (post.image_path ? [post.image_path] : []);
+      const media_urls = await Promise.all(paths.map(async path => { const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(path, 3600); return { url: data?.signedUrl || '', video: /\.(mp4|webm)$/i.test(path) }; }));
+      return { ...post, media_urls: media_urls.filter(item => item.url), image_url: media_urls[0]?.url || '' };
     }));
     astuces = hydratedPosts.filter(post => post.kind === 'tip').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
     news = hydratedPosts.filter(post => post.kind === 'news').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
@@ -720,7 +717,7 @@ function renderNews() {
         <span class="badge bg-amber-100 text-amber-800">${n.category}</span>
       </div>
       <div class="mb-4 leading-7">${formatPostContent(n.content)}</div>
-      ${n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 w-full rounded-lg border" style="max-height:70vh;object-fit:contain;background:#f8fafc">` : ''}
+      ${n.media_urls?.length ? `<div class="mb-4 flex gap-3 overflow-x-auto snap-x">${n.media_urls.map(media => media.video ? `<video controls class="snap-center shrink-0 max-h-[60vh] max-w-full rounded-lg border"><source src="${media.url}"></video>` : `<img src="${media.url}" alt="Média de la publication" class="snap-center shrink-0 max-h-[60vh] max-w-full rounded-lg border object-contain bg-slate-50">`).join('')}</div>` : n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 w-full rounded-lg border" style="max-height:70vh;object-fit:contain;background:#f8fafc">` : ''}
       <div class="flex justify-between items-center text-sm text-slate-500">
         <span>Par <strong>${n.author}</strong> • ${n.date}</span>
         <span><i class="fa-regular fa-comment"></i> ${n.comments.length} commentaire${n.comments.length > 1 ? 's' : ''}</span>
@@ -745,21 +742,16 @@ async function addNews() {
   const title = document.getElementById('news-title').value.trim();
   const content = document.getElementById('news-content').value.trim();
   const category = document.getElementById('news-category').value;
-  const image = document.getElementById('news-image')?.files[0];
+  const media = [...(document.getElementById('news-media')?.files || [])];
   if (!title || !content) return alert('Titre et contenu requis');
-  if (image && (!['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 5 * 1024 * 1024)) return alert('Choisissez une image PNG, JPG ou WebP de 5 Mo maximum.');
+  if (media.length > 10) return alert('Choisissez au maximum 10 médias.');
+  if (media.some(file => !['image/jpeg','image/png','image/webp','video/mp4','video/webm'].includes(file.type) || file.size > (file.type.startsWith('video/') ? 25 : 5) * 1024 * 1024)) return alert('Images : 5 Mo. Vidéos MP4/WebM : 25 Mo.');
   const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
-  let image_path = '';
-  let image_url = image ? URL.createObjectURL(image) : '';
+  const media_paths = [];
+  const media_urls = media.map(file => ({ url: URL.createObjectURL(file), video: file.type.startsWith('video/') }));
   if (session) {
-    if (image) {
-      image_path = `${session.user.id}/posts/${crypto.randomUUID()}-${image.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const { error: uploadError } = await window.supabaseClient.storage.from('documents').upload(image_path, image, { contentType: image.type });
-      if (uploadError) return alert(uploadError.message);
-      const { data: signed } = await window.supabaseClient.storage.from('documents').createSignedUrl(image_path, 3600);
-      image_url = signed?.signedUrl || image_url;
-    }
-    const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'news', title, content, category, image_path: image_path || null });
+    for (const file of media) { const path = `${session.user.id}/posts/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`; const { error } = await window.supabaseClient.storage.from('documents').upload(path, file, { contentType: file.type }); if (error) return alert(error.message); media_paths.push(path); }
+    const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'news', title, content, category, image_path: media_paths[0] || null, media_paths });
     if (error) return alert(error.message);
   }
   news.unshift({
@@ -768,15 +760,14 @@ async function addNews() {
     title,
     content,
     category,
-    image_path,
-    image_url,
+    image_path: media_paths[0] || '', media_urls,
     author: 'Moi',
     date: 'À l\'instant',
     comments: []
   });
   document.getElementById('news-title').value = '';
   document.getElementById('news-content').value = '';
-  if (document.getElementById('news-image')) document.getElementById('news-image').value = '';
+  if (document.getElementById('news-media')) document.getElementById('news-media').value = '';
   renderNews();
   addNotification('news', 'Vous avez publié une nouveauté', title, 'fa-newspaper');
   saveData();

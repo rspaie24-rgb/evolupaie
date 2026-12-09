@@ -201,7 +201,7 @@ async function initialiseSupabase() {
   if (sharedPosts?.length) {
     const hydratedPosts = await Promise.all(sharedPosts.map(async post => {
       const paths = post.media_paths?.length ? post.media_paths : (post.image_path ? [post.image_path] : []);
-      const media_urls = await Promise.all(paths.map(async path => { const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(path, 3600); return { url: data?.signedUrl || '', video: /\.(mp4|webm)$/i.test(path) }; }));
+      const media_urls = await Promise.all(paths.map(async path => { const { data } = await window.supabaseClient.storage.from('documents').createSignedUrl(path, 3600); return { url: data?.signedUrl || '', video: /\.(mp4|webm)$/i.test(path), html: /\.html?$/i.test(path) }; }));
       return { ...post, media_urls: media_urls.filter(item => item.url), image_url: media_urls[0]?.url || '' };
     }));
     astuces = hydratedPosts.filter(post => post.kind === 'tip').map(post => ({ ...post, author: post.profiles?.display_name || 'Membre', date: new Date(post.created_at).toLocaleDateString('fr-FR'), comments: [] }));
@@ -717,7 +717,7 @@ function renderNews() {
         <span class="badge bg-amber-100 text-amber-800">${n.category}</span>
       </div>
       <div class="mb-4 leading-7">${formatPostContent(n.content)}</div>
-      ${n.media_urls?.length ? `<div class="mb-4 flex gap-3 overflow-x-auto snap-x">${n.media_urls.map(media => media.video ? `<video controls class="snap-center shrink-0 max-h-[60vh] max-w-full rounded-lg border"><source src="${media.url}"></video>` : `<img src="${media.url}" alt="Média de la publication" class="snap-center shrink-0 max-h-[60vh] max-w-full rounded-lg border object-contain bg-slate-50">`).join('')}</div>` : n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 w-full rounded-lg border" style="max-height:70vh;object-fit:contain;background:#f8fafc">` : ''}
+      ${n.media_urls?.length ? `<div class="mb-4 flex gap-3 overflow-x-auto snap-x">${n.media_urls.map(media => media.html ? `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" src="${media.url}" title="Carrousel interactif" class="snap-center shrink-0 h-[720px] w-full max-w-[650px] rounded-lg border bg-white"></iframe>` : media.video ? `<video controls class="snap-center shrink-0 max-h-[60vh] max-w-full rounded-lg border"><source src="${media.url}"></video>` : `<img src="${media.url}" alt="Média de la publication" class="snap-center shrink-0 max-h-[60vh] max-w-full rounded-lg border object-contain bg-slate-50">`).join('')}</div>` : n.image_url ? `<img src="${n.image_url}" alt="Illustration de la publication : ${n.title}" class="mb-4 w-full rounded-lg border" style="max-height:70vh;object-fit:contain;background:#f8fafc">` : ''}
       <div class="flex justify-between items-center text-sm text-slate-500">
         <span>Par <strong>${n.author}</strong> • ${n.date}</span>
         <span><i class="fa-regular fa-comment"></i> ${n.comments.length} commentaire${n.comments.length > 1 ? 's' : ''}</span>
@@ -748,7 +748,8 @@ async function addNews() {
   if (media.some(file => !['image/jpeg','image/png','image/webp','video/mp4','video/webm'].includes(file.type) || file.size > (file.type.startsWith('video/') ? 25 : 5) * 1024 * 1024)) return alert('Images : 5 Mo. Vidéos MP4/WebM : 25 Mo.');
   const { data: { session } } = window.supabaseClient ? await window.supabaseClient.auth.getSession() : { data: {} };
   const media_paths = [];
-  const media_urls = media.map(file => ({ url: URL.createObjectURL(file), video: file.type.startsWith('video/') }));
+  if (media.some(file => !['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm', 'text/html'].includes(file.type) || file.size > (file.type.startsWith('video/') ? 25 : file.type === 'text/html' ? 3 : 5) * 1024 * 1024)) return alert('Formats acceptés : image (5 Mo), vidéo MP4/WebM (25 Mo) ou carrousel HTML (3 Mo).');
+  const media_urls = media.map(file => ({ url: URL.createObjectURL(file), video: file.type.startsWith('video/'), html: file.type === 'text/html' }));
   if (session) {
     for (const file of media) { const path = `${session.user.id}/posts/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`; const { error } = await window.supabaseClient.storage.from('documents').upload(path, file, { contentType: file.type }); if (error) return alert(error.message); media_paths.push(path); }
     const { error } = await window.supabaseClient.from('posts').insert({ author_id: session.user.id, kind: 'news', title, content, category, image_path: media_paths[0] || null, media_paths });
